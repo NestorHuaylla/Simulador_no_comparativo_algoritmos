@@ -1,0 +1,1318 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Non-Comparative Sort · 3D Simulator</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=Rajdhani:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --ink:    #0a0f1e;
+  --paper:  #060c1a;
+  --grid:   rgba(30,80,180,0.13);
+  --blue:   #1e50b4;
+  --lblue:  #3b82f6;
+  --cyan:   #06b6d4;
+  --orange: #f97316;
+  --yellow: #fbbf24;
+  --white:  #e8edf5;
+  --dim:    rgba(232,237,245,0.35);
+  --bar-default: #1e50b4;
+  --bar-read:    #06b6d4;
+  --bar-write:   #f97316;
+  --bar-sorted:  #22c55e;
+  --bar-pivot:   #fbbf24;
+  --panel-bg:    rgba(6,12,26,0.92);
+  --border:      rgba(59,130,246,0.22);
+  --mono: 'Space Mono', monospace;
+  --sans: 'Rajdhani', sans-serif;
+}
+*, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+html, body { width:100%; height:100%; overflow:hidden; background:var(--paper); color:var(--white); font-family:var(--mono); }
+
+/* ── BLUEPRINT GRID BACKGROUND ── */
+#bg {
+  position:fixed; inset:0; z-index:0; pointer-events:none;
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px),
+    linear-gradient(rgba(30,80,180,0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(30,80,180,0.05) 1px, transparent 1px);
+  background-size: 100px 100px, 100px 100px, 20px 20px, 20px 20px;
+}
+#bg::after {
+  content:''; position:absolute; inset:0;
+  background: radial-gradient(ellipse 80% 60% at 50% 50%, transparent 30%, rgba(6,12,26,0.6) 100%);
+}
+
+/* ── CANVAS ── */
+#three-canvas { position:fixed; inset:0; z-index:1; }
+
+/* ── LAYOUT ── */
+#ui { position:fixed; inset:0; z-index:10; display:grid; grid-template-columns:300px 1fr 320px; grid-template-rows:56px 1fr 120px; pointer-events:none; }
+
+/* ── HEADER BAR ── */
+#header {
+  grid-column:1/-1; grid-row:1;
+  display:flex; align-items:center; justify-content:space-between;
+  padding:0 24px;
+  background:rgba(6,12,26,0.88);
+  border-bottom:1px solid var(--border);
+  backdrop-filter:blur(12px);
+  pointer-events:all;
+}
+#logo { display:flex; align-items:center; gap:12px; }
+#logo-icon {
+  width:32px; height:32px; border:2px solid var(--lblue);
+  display:grid; place-items:center; font-size:14px; color:var(--lblue);
+  position:relative; font-family:var(--mono);
+}
+#logo-icon::before {
+  content:''; position:absolute; top:-4px; left:-4px; right:-4px; bottom:-4px;
+  border:1px solid rgba(59,130,246,0.2);
+}
+#logo h1 { font-family:var(--sans); font-size:1.1rem; font-weight:700; letter-spacing:.15em; color:var(--white); }
+#logo span { font-size:.65rem; color:var(--dim); letter-spacing:.25em; display:block; margin-top:1px; }
+
+#header-stats { display:flex; gap:32px; }
+.hstat { text-align:center; }
+.hstat-val { font-size:1rem; font-weight:700; color:var(--cyan); letter-spacing:.05em; }
+.hstat-lbl { font-size:.5rem; color:var(--dim); letter-spacing:.25em; text-transform:uppercase; margin-top:2px; }
+
+#header-actions { display:flex; gap:8px; }
+.hbtn {
+  font-family:var(--mono); font-size:.62rem; letter-spacing:.1em;
+  padding:6px 14px; border:1px solid var(--border); background:transparent;
+  color:var(--dim); cursor:pointer; transition:all .2s; pointer-events:all;
+  text-transform:uppercase;
+}
+.hbtn:hover { border-color:var(--lblue); color:var(--white); background:rgba(59,130,246,.08); }
+.hbtn.active { border-color:var(--cyan); color:var(--cyan); background:rgba(6,182,212,.08); }
+
+/* ── LEFT PANEL ── */
+#left-panel {
+  grid-column:1; grid-row:2;
+  background:var(--panel-bg); border-right:1px solid var(--border);
+  backdrop-filter:blur(14px); padding:20px; overflow-y:auto;
+  pointer-events:all; display:flex; flex-direction:column; gap:20px;
+}
+.p-section { }
+.p-label {
+  font-size:.52rem; letter-spacing:.3em; color:var(--dim); text-transform:uppercase;
+  border-bottom:1px solid var(--border); padding-bottom:6px; margin-bottom:12px;
+  font-family:var(--mono);
+}
+
+/* Algorithm selector */
+.algo-list { display:flex; flex-direction:column; gap:6px; }
+.algo-item {
+  display:flex; align-items:center; gap:10px;
+  padding:10px 12px; border:1px solid var(--border); cursor:pointer;
+  transition:all .2s; pointer-events:all; position:relative; overflow:hidden;
+}
+.algo-item::before {
+  content:''; position:absolute; left:0; top:0; bottom:0; width:0;
+  background:var(--algo-color, var(--lblue)); opacity:.15; transition:width .2s;
+}
+.algo-item:hover::before, .algo-item.active::before { width:100%; }
+.algo-item.active { border-color:var(--algo-color, var(--lblue)); }
+.algo-dot { width:8px; height:8px; border-radius:50%; background:var(--algo-color); flex-shrink:0; }
+.algo-name { font-family:var(--sans); font-size:.85rem; font-weight:600; letter-spacing:.05em; }
+.algo-complexity { font-size:.55rem; color:var(--dim); margin-left:auto; letter-spacing:.05em; }
+
+/* Controls */
+.ctrl-row { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+.ctrl-lbl { font-size:.58rem; color:var(--dim); letter-spacing:.15em; width:70px; flex-shrink:0; }
+.slider {
+  flex:1; -webkit-appearance:none; height:2px;
+  background:rgba(59,130,246,.2); outline:none; cursor:pointer;
+  border-radius:1px;
+}
+.slider::-webkit-slider-thumb {
+  -webkit-appearance:none; width:12px; height:12px; border-radius:50%;
+  background:var(--lblue); border:2px solid var(--paper); cursor:pointer;
+}
+.ctrl-val { font-size:.65rem; color:var(--cyan); width:36px; text-align:right; }
+
+/* Dataset buttons */
+.dataset-grid { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+.ds-btn {
+  font-family:var(--mono); font-size:.55rem; letter-spacing:.08em;
+  padding:8px 6px; border:1px solid var(--border); background:transparent;
+  color:var(--dim); cursor:pointer; transition:all .2s; text-align:center;
+  text-transform:uppercase; pointer-events:all; line-height:1.5;
+}
+.ds-btn:hover { border-color:var(--lblue); color:var(--white); }
+.ds-btn.active { border-color:var(--orange); color:var(--orange); background:rgba(249,115,22,.06); }
+
+/* Action buttons */
+.action-row { display:flex; gap:6px; }
+.act-btn {
+  flex:1; font-family:var(--mono); font-size:.6rem; letter-spacing:.12em;
+  padding:9px 6px; border:1px solid; background:transparent;
+  cursor:pointer; transition:all .2s; text-transform:uppercase; pointer-events:all;
+  text-align:center;
+}
+.act-btn.play  { border-color:var(--cyan);   color:var(--cyan);   }
+.act-btn.reset { border-color:var(--orange);  color:var(--orange); }
+.act-btn.step  { border-color:var(--yellow);  color:var(--yellow); }
+.act-btn:hover { opacity:.75; transform:translateY(-1px); }
+.act-btn:disabled { opacity:.25; pointer-events:none; }
+
+/* Color legend */
+.legend { display:flex; flex-direction:column; gap:6px; }
+.leg-item { display:flex; align-items:center; gap:8px; font-size:.58rem; color:var(--dim); }
+.leg-dot { width:10px; height:10px; border-radius:2px; flex-shrink:0; }
+
+/* ── RIGHT PANEL ── */
+#right-panel {
+  grid-column:3; grid-row:2;
+  background:var(--panel-bg); border-left:1px solid var(--border);
+  backdrop-filter:blur(14px); padding:20px; overflow-y:auto;
+  pointer-events:all; display:flex; flex-direction:column; gap:16px;
+}
+
+/* Pseudocode */
+#pseudocode {
+  font-size:.62rem; line-height:1.95; color:var(--dim);
+  font-family:var(--mono); white-space:pre;
+}
+#pseudocode .hl { color:var(--orange); background:rgba(249,115,22,.12); display:block; padding:0 4px; margin:0 -4px; }
+#pseudocode .kw { color:var(--lblue); }
+#pseudocode .cm { color:rgba(232,237,245,.25); }
+#pseudocode .fn { color:var(--cyan); }
+#pseudocode .nm { color:var(--yellow); }
+
+/* Info cards */
+.info-card {
+  border:1px solid var(--border); padding:12px;
+  background:rgba(30,80,180,.04);
+}
+.info-card-title { font-size:.55rem; letter-spacing:.25em; color:var(--lblue); text-transform:uppercase; margin-bottom:8px; }
+.info-table { width:100%; border-collapse:collapse; }
+.info-table td { font-size:.6rem; padding:3px 0; vertical-align:top; }
+.info-table td:first-child { color:var(--dim); width:90px; }
+.info-table td:last-child { color:var(--white); }
+
+/* Array state strip */
+#array-strip {
+  display:flex; gap:2px; flex-wrap:nowrap; overflow:hidden;
+  height:32px; align-items:flex-end;
+}
+.strip-bar {
+  flex:1; min-width:2px; transition:height .15s, background .15s;
+  border-radius:1px 1px 0 0;
+}
+
+/* ── BOTTOM PANEL ── */
+#bottom-panel {
+  grid-column:1/-1; grid-row:3;
+  background:var(--panel-bg); border-top:1px solid var(--border);
+  backdrop-filter:blur(14px); padding:14px 24px;
+  pointer-events:all; display:flex; flex-direction:column; gap:8px;
+}
+#phase-bar { display:flex; gap:3px; }
+.phase-item {
+  flex:1; height:4px; background:rgba(59,130,246,.15); border-radius:2px;
+  position:relative; cursor:default; transition:background .3s;
+}
+.phase-item.done { background:var(--bar-sorted); }
+.phase-item.active { background:var(--orange); animation:phase-pulse 1s ease infinite; }
+@keyframes phase-pulse { 0%,100%{opacity:1} 50%{opacity:.5} }
+
+#phase-labels { display:flex; gap:3px; }
+.phase-lbl {
+  flex:1; font-size:.5rem; letter-spacing:.12em; color:var(--dim);
+  text-transform:uppercase; text-align:center; padding-top:4px;
+  transition:color .3s;
+}
+.phase-lbl.active { color:var(--orange); }
+.phase-lbl.done   { color:var(--bar-sorted); }
+
+#bottom-info { display:flex; align-items:center; justify-content:space-between; }
+#phase-desc { font-size:.62rem; color:var(--cyan); letter-spacing:.05em; }
+#bottom-stats { display:flex; gap:20px; }
+.bstat { font-size:.58rem; color:var(--dim); }
+.bstat span { color:var(--white); }
+
+/* ── 3D OVERLAY LABELS ── */
+#labels-overlay { position:fixed; inset:0; z-index:5; pointer-events:none; }
+
+/* ── INTRO SCREEN ── */
+#intro {
+  position:fixed; inset:0; z-index:100;
+  background:rgba(6,12,26,.97);
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  gap:2rem; backdrop-filter:blur(8px);
+  animation:fade-in .6s ease;
+}
+@keyframes fade-in { from{opacity:0;transform:translateY(16px)} to{opacity:1;transform:none} }
+#intro h2 {
+  font-family:var(--sans); font-size:clamp(1.6rem,3vw,2.6rem); font-weight:700;
+  letter-spacing:.25em; color:var(--white); text-align:center; line-height:1.3;
+}
+#intro h2 em { font-style:normal; color:var(--cyan); display:block; font-size:.55em; letter-spacing:.5em; margin-bottom:.4em; }
+#intro p { font-size:.72rem; color:var(--dim); letter-spacing:.1em; text-align:center; max-width:440px; line-height:1.9; }
+.start-btn {
+  font-family:var(--mono); font-size:.75rem; letter-spacing:.25em; text-transform:uppercase;
+  padding:14px 48px; border:1px solid var(--cyan); background:transparent;
+  color:var(--cyan); cursor:pointer; transition:all .25s; pointer-events:all;
+  position:relative;
+}
+.start-btn::before {
+  content:''; position:absolute; inset:3px; border:1px solid rgba(6,182,212,.2);
+}
+.start-btn:hover { background:rgba(6,182,212,.08); box-shadow:0 0 32px rgba(6,182,212,.2); transform:translateY(-2px); }
+
+/* ── NOTIFICATIONS ── */
+#notif {
+  position:fixed; bottom:140px; left:50%; transform:translateX(-50%);
+  z-index:200; background:rgba(6,12,26,.9); border:1px solid var(--cyan);
+  padding:8px 20px; font-size:.65rem; color:var(--cyan); letter-spacing:.1em;
+  pointer-events:none; display:none;
+  animation:notif-in .25s ease;
+}
+@keyframes notif-in { from{opacity:0;transform:translate(-50%,-8px)} to{opacity:1;transform:translate(-50%,0)} }
+
+/* ── SCROLLBAR ── */
+::-webkit-scrollbar { width:3px; }
+::-webkit-scrollbar-thumb { background:var(--border); }
+
+/* ── RESPONSIVE ── */
+@media (max-width:900px) {
+  #ui { grid-template-columns:240px 1fr; }
+  #right-panel { display:none; }
+}
+@media (max-width:600px) {
+  #ui { grid-template-columns:1fr; }
+  #left-panel { display:none; }
+}
+</style>
+</head>
+<body>
+
+<div id="bg"></div>
+<canvas id="three-canvas"></canvas>
+<div id="labels-overlay"></div>
+
+<!-- ═══ INTRO ═══ -->
+<div id="intro">
+  <div style="display:flex;flex-direction:column;align-items:center;gap:6px;">
+    <div style="font-size:.6rem;letter-spacing:.5em;color:var(--dim);text-transform:uppercase;margin-bottom:8px;">Universidad · Estructuras de Datos</div>
+    <h2><em>Simulador 3D</em>Algoritmos de Ordenamiento<br>No Comparativo</h2>
+  </div>
+  <p>Visualización interactiva en tiempo real de <strong style="color:var(--white)">Counting Sort, Radix Sort, Bucket Sort</strong> y <strong style="color:var(--white)">Pigeonhole Sort</strong> con animaciones 3D, pseudocódigo resaltado y métricas detalladas.</p>
+  <div style="display:flex;gap:12px;flex-wrap:wrap;justify-content:center;font-size:.58rem;color:var(--dim);letter-spacing:.15em;">
+    <span>▸ VISUALIZACIÓN 3D INSTANCED</span>
+    <span>▸ PSEUDOCÓDIGO EN VIVO</span>
+    <span>▸ MÉTRICAS DETALLADAS</span>
+    <span>▸ CONTROL DE VELOCIDAD</span>
+  </div>
+  <button class="start-btn" onclick="hideIntro()">INICIAR SIMULADOR</button>
+  <div style="font-size:.5rem;color:rgba(232,237,245,.15);letter-spacing:.2em;margin-top:1rem;">THREE.JS R128 · WEBGL 2 · ES2020</div>
+</div>
+
+<!-- ═══ MAIN UI ═══ -->
+<div id="ui">
+
+  <!-- HEADER -->
+  <header id="header">
+    <div id="logo">
+      <div id="logo-icon">Σ</div>
+      <div>
+        <h1>NON-COMP SORT</h1>
+        <span>3D Algorithm Simulator v1.0</span>
+      </div>
+    </div>
+    <div id="header-stats">
+      <div class="hstat"><div class="hstat-val" id="h-comps">0</div><div class="hstat-lbl">Comparaciones</div></div>
+      <div class="hstat"><div class="hstat-val" id="h-writes">0</div><div class="hstat-lbl">Escrituras</div></div>
+      <div class="hstat"><div class="hstat-val" id="h-reads">0</div><div class="hstat-lbl">Lecturas</div></div>
+      <div class="hstat"><div class="hstat-val" id="h-time">0ms</div><div class="hstat-lbl">Tiempo Real</div></div>
+      <div class="hstat"><div class="hstat-val" id="h-mem">0</div><div class="hstat-lbl">Mem Extra (items)</div></div>
+    </div>
+    <div id="header-actions">
+      <button class="hbtn active" id="btn-3d" onclick="setView('3d')">3D</button>
+      <button class="hbtn" id="btn-2d" onclick="setView('2d')">2D</button>
+    </div>
+  </header>
+
+  <!-- LEFT PANEL -->
+  <div id="left-panel">
+
+    <div class="p-section">
+      <div class="p-label">Algoritmo</div>
+      <div class="algo-list" id="algo-list"></div>
+    </div>
+
+    <div class="p-section">
+      <div class="p-label">Dataset</div>
+      <div class="dataset-grid" id="ds-grid"></div>
+    </div>
+
+    <div class="p-section">
+      <div class="p-label">Controles</div>
+      <div class="ctrl-row">
+        <span class="ctrl-lbl">Velocidad</span>
+        <input type="range" class="slider" id="speed-sl" min="1" max="10" value="5" oninput="setSpeed(+this.value)">
+        <span class="ctrl-val" id="speed-val">5</span>
+      </div>
+      <div class="ctrl-row">
+        <span class="ctrl-lbl">Tamaño N</span>
+        <input type="range" class="slider" id="size-sl" min="20" max="200" value="80" oninput="setSize(+this.value)">
+        <span class="ctrl-val" id="size-val">80</span>
+      </div>
+    </div>
+
+    <div class="p-section">
+      <div class="p-label">Acciones</div>
+      <div class="action-row">
+        <button class="act-btn play" id="btn-play" onclick="playPause()">▶ Iniciar</button>
+        <button class="act-btn step" id="btn-step" onclick="stepOnce()">⏭ Paso</button>
+        <button class="act-btn reset" onclick="resetSim()">↺ Reset</button>
+      </div>
+    </div>
+
+    <div class="p-section">
+      <div class="p-label">Leyenda</div>
+      <div class="legend">
+        <div class="leg-item"><div class="leg-dot" style="background:#1e50b4"></div> Sin procesar</div>
+        <div class="leg-item"><div class="leg-dot" style="background:#06b6d4"></div> Leyendo</div>
+        <div class="leg-item"><div class="leg-dot" style="background:#f97316"></div> Escribiendo</div>
+        <div class="leg-item"><div class="leg-dot" style="background:#22c55e"></div> En posición final</div>
+        <div class="leg-item"><div class="leg-dot" style="background:#fbbf24"></div> Elemento activo</div>
+        <div class="leg-item"><div class="leg-dot" style="background:#8b5cf6"></div> Agrupado/Balde</div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- RIGHT PANEL -->
+  <div id="right-panel">
+
+    <div class="p-section">
+      <div class="p-label">Pseudocódigo</div>
+      <div id="pseudocode"></div>
+    </div>
+
+    <div class="p-section">
+      <div class="p-label">Complejidad</div>
+      <div class="info-card" id="info-card">
+        <table class="info-table" id="info-table"></table>
+      </div>
+    </div>
+
+    <div class="p-section">
+      <div class="p-label">Vista del Array</div>
+      <div id="array-strip"></div>
+      <div style="font-size:.5rem;color:var(--dim);margin-top:4px;letter-spacing:.1em;">Representación 2D del array actual</div>
+    </div>
+
+  </div>
+
+  <!-- BOTTOM PANEL -->
+  <div id="bottom-panel">
+    <div id="bottom-info">
+      <div id="phase-desc">Selecciona un algoritmo e inicia la simulación</div>
+      <div id="bottom-stats">
+        <div class="bstat">Progreso: <span id="b-prog">0%</span></div>
+        <div class="bstat">Paso: <span id="b-step">0 / 0</span></div>
+        <div class="bstat">Fase: <span id="b-phase">—</span></div>
+      </div>
+    </div>
+    <div id="phase-bar"></div>
+    <div id="phase-labels"></div>
+  </div>
+
+</div>
+
+<div id="notif"></div>
+
+<!-- ═══════════════════════════════════════════ SCRIPT ═══════════════════════════════════════════ -->
+<script>
+'use strict';
+
+// ──────────────────────────────────────────────
+// CONSTANTS & THEME
+// ──────────────────────────────────────────────
+const C = {
+  DEFAULT:  0x1e50b4,
+  READ:     0x06b6d4,
+  WRITE:    0xf97316,
+  SORTED:   0x22c55e,
+  ACTIVE:   0xfbbf24,
+  BUCKET:   0x8b5cf6,
+  EMISSIVE_DEFAULT:  0x0a1a40,
+  EMISSIVE_READ:     0x023040,
+  EMISSIVE_WRITE:    0x401200,
+  EMISSIVE_SORTED:   0x062010,
+  EMISSIVE_ACTIVE:   0x403000,
+  EMISSIVE_BUCKET:   0x200830,
+};
+
+const CSS_COLORS = {
+  DEFAULT: '#1e50b4', READ: '#06b6d4', WRITE: '#f97316',
+  SORTED: '#22c55e', ACTIVE: '#fbbf24', BUCKET: '#8b5cf6',
+};
+
+// ──────────────────────────────────────────────
+// ALGORITHM DEFINITIONS
+// ──────────────────────────────────────────────
+const ALGOS = {
+  counting: {
+    name: 'Counting Sort',
+    color: '#06b6d4',
+    hexColor: 0x06b6d4,
+    complexity: {
+      time_best: 'O(n + k)', time_avg: 'O(n + k)', time_worst: 'O(n + k)',
+      space: 'O(k)', stable: 'Sí', inPlace: 'No', comparaciones: 'Cero',
+      ideal: 'Enteros en rango pequeño k',
+    },
+    phases: ['Contar Frecuencias', 'Suma Prefijo', 'Construir Output', 'Copiar al Array'],
+    pseudo: [
+      { line: 'function countingSort(A, k):',         kw:true  },
+      { line: '  // Fase 1: contar frecuencias',       cm:true  },
+      { line: '  C[0..k] ← 0',                        id:'cf1' },
+      { line: '  for i ← 0 to n-1:',                  id:'cf2' },
+      { line: '    C[A[i]] ← C[A[i]] + 1',            id:'cf3' },
+      { line: '  // Fase 2: suma acumulada',           cm:true  },
+      { line: '  for i ← 1 to k:',                    id:'sp1' },
+      { line: '    C[i] ← C[i] + C[i-1]',             id:'sp2' },
+      { line: '  // Fase 3: colocar elementos',        cm:true  },
+      { line: '  B[0..n-1] ← vacío',                  id:'po1' },
+      { line: '  for i ← n-1 downto 0:',              id:'po2' },
+      { line: '    B[C[A[i]]-1] ← A[i]',              id:'po3' },
+      { line: '    C[A[i]] ← C[A[i]] - 1',            id:'po4' },
+      { line: '  // Fase 4: copiar resultado',         cm:true  },
+      { line: '  A[0..n-1] ← B[0..n-1]',              id:'cp1' },
+    ],
+  },
+  radix: {
+    name: 'Radix Sort (LSD)',
+    color: '#f97316',
+    hexColor: 0xf97316,
+    complexity: {
+      time_best: 'O(nk)', time_avg: 'O(nk)', time_worst: 'O(nk)',
+      space: 'O(n + k)', stable: 'Sí', inPlace: 'No', comparaciones: 'Cero',
+      ideal: 'Claves de longitud fija k',
+    },
+    phases: ['Dígito 1 (unidades)', 'Dígito 2 (decenas)', 'Dígito 3 (centenas)', 'Dígito 4+'],
+    pseudo: [
+      { line: 'function radixSort(A):',                kw:true  },
+      { line: '  d ← maxDigits(max(A))',               id:'rx0' },
+      { line: '  // Por cada dígito i de LSD a MSD',   cm:true  },
+      { line: '  for i ← 0 to d-1:',                  id:'rx1' },
+      { line: '    // Counting sort estable por dígito i', cm:true },
+      { line: '    C[0..9] ← 0',                       id:'rx2' },
+      { line: '    for j ← 0 to n-1:',                 id:'rx3' },
+      { line: '      d_j ← (A[j] / 10^i) mod 10',     id:'rx4' },
+      { line: '      C[d_j] ← C[d_j] + 1',            id:'rx5' },
+      { line: '    for j ← 1 to 9:',                   id:'rx6' },
+      { line: '      C[j] ← C[j] + C[j-1]',           id:'rx7' },
+      { line: '    for j ← n-1 downto 0:',             id:'rx8' },
+      { line: '      B[C[d_j]-1] ← A[j]',             id:'rx9' },
+      { line: '      C[d_j] ← C[d_j] - 1',            id:'rx10'},
+      { line: '    A ← B',                             id:'rx11'},
+    ],
+  },
+  bucket: {
+    name: 'Bucket Sort',
+    color: '#8b5cf6',
+    hexColor: 0x8b5cf6,
+    complexity: {
+      time_best: 'O(n + k)', time_avg: 'O(n + k)', time_worst: 'O(n²)',
+      space: 'O(n + k)', stable: 'Sí', inPlace: 'No', comparaciones: 'Mínimas',
+      ideal: 'Distribución uniforme en [0,1)',
+    },
+    phases: ['Distribuir Baldes', 'Ordenar Baldes', 'Concatenar Baldes'],
+    pseudo: [
+      { line: 'function bucketSort(A):',               kw:true  },
+      { line: '  n ← |A|',                             id:'bk0' },
+      { line: '  // Fase 1: crear n baldes vacíos',    cm:true  },
+      { line: '  B[0..n-1] ← listas vacías',          id:'bk1' },
+      { line: '  for i ← 0 to n-1:',                  id:'bk2' },
+      { line: '    idx ← floor(n × A[i] / max)',       id:'bk3' },
+      { line: '    insertar A[i] en B[idx]',           id:'bk4' },
+      { line: '  // Fase 2: ordenar cada balde',       cm:true  },
+      { line: '  for i ← 0 to n-1:',                  id:'bk5' },
+      { line: '    insertionSort(B[i])',                id:'bk6' },
+      { line: '  // Fase 3: concatenar todos',         cm:true  },
+      { line: '  A ← concatenar(B[0], B[1], …, B[n-1])', id:'bk7' },
+    ],
+  },
+  pigeonhole: {
+    name: 'Pigeonhole Sort',
+    color: '#22c55e',
+    hexColor: 0x22c55e,
+    complexity: {
+      time_best: 'O(n + range)', time_avg: 'O(n + range)', time_worst: 'O(n + range)',
+      space: 'O(range)', stable: 'Sí', inPlace: 'No', comparaciones: 'Cero',
+      ideal: 'n ≈ range, sin repeticiones',
+    },
+    phases: ['Encontrar Rango', 'Llenar Casilleros', 'Vaciar Casilleros'],
+    pseudo: [
+      { line: 'function pigeonholeSort(A):',           kw:true  },
+      { line: '  mn ← min(A),  mx ← max(A)',           id:'ph0' },
+      { line: '  range ← mx - mn + 1',                 id:'ph1' },
+      { line: '  // Fase 2: casillero para cada valor',cm:true  },
+      { line: '  holes[0..range-1] ← []',             id:'ph2' },
+      { line: '  for i ← 0 to n-1:',                  id:'ph3' },
+      { line: '    holes[A[i] - mn].append(A[i])',     id:'ph4' },
+      { line: '  // Fase 3: recolectar en orden',      cm:true  },
+      { line: '  i ← 0',                               id:'ph5' },
+      { line: '  for h ← 0 to range-1:',              id:'ph6' },
+      { line: '    for each val in holes[h]:',         id:'ph7' },
+      { line: '      A[i++] ← val',                   id:'ph8' },
+    ],
+  },
+};
+
+// ──────────────────────────────────────────────
+// STATE
+// ──────────────────────────────────────────────
+let state = {
+  algo: 'counting',
+  dataset: 'random',
+  N: 80,
+  speed: 5,
+  arr: [],
+  origArr: [],
+  steps: [],        // pre-computed animation steps
+  stepIdx: 0,
+  running: false,
+  done: false,
+  rafId: null,
+  lastTick: 0,
+  reads: 0,
+  writes: 0,
+  comps: 0,
+  startTime: 0,
+  view: '3d',
+  extraMem: 0,
+  currentPhase: 0,
+};
+
+// ──────────────────────────────────────────────
+// THREE.JS
+// ──────────────────────────────────────────────
+let THREE_SCENE, THREE_CAM, THREE_RENDERER, THREE_RAF;
+let barMesh, barColors, barEmissive;
+let barMat, barGeo;
+let helperMeshes = [];
+let orb = { active:false, pan:false, lastX:0, lastY:0, theta:0.5, phi:1.0, r:80, tx:0, ty:0 };
+
+function initThree() {
+  const canvas = document.getElementById('three-canvas');
+  THREE_SCENE = new THREE.Scene();
+  THREE_SCENE.background = new THREE.Color(0x060c1a);
+  THREE_SCENE.fog = new THREE.FogExp2(0x060c1a, 0.006);
+
+  THREE_CAM = new THREE.PerspectiveCamera(55, window.innerWidth/window.innerHeight, 0.1, 1000);
+  updateCam();
+
+  THREE_RENDERER = new THREE.WebGLRenderer({ canvas, antialias:true, powerPreference:'high-performance' });
+  THREE_RENDERER.setPixelRatio(Math.min(devicePixelRatio, 2));
+  THREE_RENDERER.setSize(window.innerWidth, window.innerHeight);
+  THREE_RENDERER.shadowMap.enabled = true;
+  THREE_RENDERER.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  // Lights
+  THREE_SCENE.add(new THREE.AmbientLight(0x0a1a3a, 3));
+  const sun = new THREE.DirectionalLight(0x4080ff, 2);
+  sun.position.set(40, 60, 30); sun.castShadow = true;
+  sun.shadow.mapSize.set(1024,1024);
+  THREE_SCENE.add(sun);
+  const fill = new THREE.DirectionalLight(0xff6030, 0.6);
+  fill.position.set(-40, 20, -30); THREE_SCENE.add(fill);
+  const back = new THREE.DirectionalLight(0x20c0ff, 0.4);
+  back.position.set(0, -20, -50); THREE_SCENE.add(back);
+
+  // Grid floor
+  const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(200, 200),
+    new THREE.MeshStandardMaterial({ color:0x040a18, metalness:0.1, roughness:0.9, transparent:true, opacity:.9 })
+  );
+  floor.rotation.x = -Math.PI/2; floor.position.y = -1; floor.receiveShadow = true;
+  THREE_SCENE.add(floor);
+
+  const grid = new THREE.GridHelper(200, 50, 0x0a1f60, 0x0a1540);
+  grid.position.y = -0.99; THREE_SCENE.add(grid);
+
+  // Axis lines
+  const addLine = (p1, p2, color) => {
+    const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...p1), new THREE.Vector3(...p2)]);
+    THREE_SCENE.add(new THREE.Line(g, new THREE.LineBasicMaterial({color, transparent:true, opacity:.4})));
+  };
+  addLine([-90,0,0],[90,0,0], 0x1e50b4);
+  addLine([0,0,0],[0,60,0], 0x22c55e);
+
+  // Starfield
+  (() => {
+    const n=800, pos=new Float32Array(n*3), col=new Float32Array(n*3);
+    const pal=[new THREE.Color(0x3b82f6),new THREE.Color(0x06b6d4),new THREE.Color(0xfbbf24)];
+    for(let i=0;i<n;i++){
+      pos[i*3]=(Math.random()-.5)*400; pos[i*3+1]=(Math.random()-.5)*200; pos[i*3+2]=(Math.random()-.5)*400;
+      const c=pal[i%3]; col[i*3]=c.r; col[i*3+1]=c.g; col[i*3+2]=c.b;
+    }
+    const sg=new THREE.BufferGeometry();
+    sg.setAttribute('position',new THREE.BufferAttribute(pos,3));
+    sg.setAttribute('color',new THREE.BufferAttribute(col,3));
+    THREE_SCENE.add(new THREE.Points(sg, new THREE.PointsMaterial({size:.3,vertexColors:true,transparent:true,opacity:.5})));
+  })();
+
+  buildBars();
+
+  window.addEventListener('resize', ()=>{
+    THREE_CAM.aspect = window.innerWidth/window.innerHeight;
+    THREE_CAM.updateProjectionMatrix();
+    THREE_RENDERER.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  setupOrbit();
+  threeLoop();
+}
+
+function updateCam() {
+  const {theta,phi,r,tx,ty} = orb;
+  THREE_CAM.position.set(
+    r*Math.sin(phi)*Math.sin(theta)+tx,
+    r*Math.cos(phi)+ty+5,
+    r*Math.sin(phi)*Math.cos(theta)
+  );
+  THREE_CAM.lookAt(tx, ty+5, 0);
+}
+
+function setupOrbit() {
+  const el = THREE_RENDERER.domElement;
+  el.addEventListener('mousedown', e => {
+    if(e.button===0||e.button===1){ orb.active=true; e.preventDefault(); }
+    if(e.button===2) orb.pan=true;
+    orb.lastX=e.clientX; orb.lastY=e.clientY;
+  });
+  window.addEventListener('mouseup',()=>{ orb.active=false; orb.pan=false; });
+  window.addEventListener('mousemove', e => {
+    const dx=e.clientX-orb.lastX, dy=e.clientY-orb.lastY;
+    orb.lastX=e.clientX; orb.lastY=e.clientY;
+    if(orb.active){ orb.theta-=dx*.008; orb.phi=Math.max(.15,Math.min(Math.PI*.9,orb.phi+dy*.008)); updateCam(); }
+    if(orb.pan){
+      const dir=new THREE.Vector3(); THREE_CAM.getWorldDirection(dir);
+      const right=new THREE.Vector3().crossVectors(dir,THREE_CAM.up).normalize();
+      orb.tx-=right.x*dx*.04; orb.ty+=dy*.04; updateCam();
+    }
+  });
+  el.addEventListener('wheel', e=>{ orb.r=Math.max(15,Math.min(200,orb.r+e.deltaY*.08)); updateCam(); },{passive:true});
+  el.addEventListener('contextmenu', e=>e.preventDefault());
+  window.addEventListener('keydown', e=>{ if(e.key==='r'||e.key==='R'){ orb={...orb,theta:.5,phi:1,r:80,tx:0,ty:0}; updateCam(); notify('Cámara reiniciada'); } });
+}
+
+function threeLoop() {
+  THREE_RAF = requestAnimationFrame(threeLoop);
+  THREE_RENDERER.render(THREE_SCENE, THREE_CAM);
+}
+
+// ── INSTANCED BAR MESH ──────────────────────────────────
+function buildBars() {
+  if(barMesh){ THREE_SCENE.remove(barMesh); barMesh.geometry.dispose(); barMesh.material.dispose(); }
+  helperMeshes.forEach(m=>{THREE_SCENE.remove(m); m.geometry.dispose(); m.material && m.material.dispose();});
+  helperMeshes=[];
+
+  const n = state.arr.length || state.N;
+  const W = Math.min(120, n) > 0 ? 110/n : 1;
+
+  barGeo = new THREE.BoxGeometry(W*.82, 1, W*.82);
+  barMat = new THREE.MeshStandardMaterial({
+    vertexColors: true, metalness:.25, roughness:.55,
+    emissiveIntensity:.4,
+  });
+
+  barMesh = new THREE.InstancedMesh(barGeo, barMat, n);
+  barMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  barMesh.castShadow = true;
+
+  // Vertex color arrays (color + emissive via custom approach)
+  barColors   = new Float32Array(n*3);
+  barEmissive = new Float32Array(n*3);
+
+  refreshBars();
+  THREE_SCENE.add(barMesh);
+}
+
+function setBarState(i, type) {
+  if(i<0||i>=barColors.length/3) return;
+  const hexC = C[type] || C.DEFAULT;
+  const hexE = C['EMISSIVE_'+type] || C.EMISSIVE_DEFAULT;
+  const c = new THREE.Color(hexC), e = new THREE.Color(hexE);
+  barColors[i*3]=c.r; barColors[i*3+1]=c.g; barColors[i*3+2]=c.b;
+  barEmissive[i*3]=e.r; barEmissive[i*3+1]=e.g; barEmissive[i*3+2]=e.b;
+}
+
+function refreshBars(highlights={}) {
+  if(!barMesh || !state.arr.length) return;
+  const n = state.arr.length;
+  const maxV = Math.max(...state.arr, 1);
+  const W = 110/n;
+  const dummy = new THREE.Object3D();
+
+  for(let i=0;i<n;i++){
+    const v = state.arr[i];
+    const h = Math.max(0.2, (v/maxV)*35);
+    dummy.position.set(-55 + i*W + W/2, h/2 - 1, 0);
+    dummy.scale.set(1, h, 1);
+    dummy.updateMatrix();
+    barMesh.setMatrixAt(i, dummy.matrix);
+
+    const type = highlights[i] || (state.done ? 'SORTED' : 'DEFAULT');
+    setBarState(i, type);
+  }
+
+  // Apply color to geometry per-instance via instanceColor
+  if(!barMesh.instanceColor){
+    barMesh.instanceColor = new THREE.InstancedBufferAttribute(barColors.slice(), 3);
+  } else {
+    for(let i=0;i<n*3;i++) barMesh.instanceColor.array[i] = barColors[i];
+  }
+  barMesh.instanceColor.needsUpdate = true;
+  barMesh.instanceMatrix.needsUpdate = true;
+
+  // Emissive uniform approach: use material color trick
+  // Since InstancedMesh doesn't natively do per-instance emissive,
+  // we tint the emissive based on the algorithm color
+  const algoColor = new THREE.Color(ALGOS[state.algo].hexColor);
+  barMat.emissive = algoColor;
+  barMat.emissiveIntensity = 0.15;
+}
+
+function addHelperPlanes(buckets) {
+  // Draw transparent bucket planes for bucket sort
+  helperMeshes.forEach(m=>{THREE_SCENE.remove(m); m.geometry.dispose(); m.material.dispose();});
+  helperMeshes=[];
+  if(!buckets) return;
+  const n=state.arr.length, W=110/n;
+  const bSize = Math.ceil(n/buckets);
+  for(let b=0;b<buckets;b++){
+    const x0=-55+b*bSize*W, x1=-55+Math.min((b+1)*bSize,n)*W;
+    const cx=(x0+x1)/2, bw=x1-x0;
+    const geo=new THREE.BoxGeometry(bw-.5,40,.5);
+    const mat=new THREE.MeshStandardMaterial({
+      color:new THREE.Color().setHSL(b/buckets,.6,.4),
+      transparent:true,opacity:.07,side:THREE.DoubleSide
+    });
+    const m=new THREE.Mesh(geo,mat);
+    m.position.set(cx,19,-1);
+    THREE_SCENE.add(m);
+    helperMeshes.push(m);
+
+    const edgeGeo=new THREE.EdgesGeometry(geo);
+    const edgeMat=new THREE.LineBasicMaterial({color:new THREE.Color().setHSL(b/buckets,.8,.5),transparent:true,opacity:.25});
+    const edge=new THREE.LineSegments(edgeGeo,edgeMat);
+    edge.position.copy(m.position);
+    THREE_SCENE.add(edge);
+    helperMeshes.push(edge);
+  }
+}
+
+// ──────────────────────────────────────────────
+// ALGORITHM STEP GENERATORS
+// ──────────────────────────────────────────────
+// Each generator yields { arr, highlights:{idx:type}, phase, pseudoLine, reads, writes, comps, extraMem }
+
+function* genCounting(a) {
+  const n=a.length, max=Math.max(...a);
+  const cnt=new Array(max+1).fill(0);
+  let reads=0,writes=0,comps=0;
+
+  // Phase 0: count
+  yield { arr:[...a], hl:{}, phase:0, line:'cf1', reads, writes, comps, extraMem:max+1, desc:'Inicializando array de conteo C[0..k]' };
+  for(let i=0;i<n;i++){
+    cnt[a[i]]++; reads++;
+    yield { arr:[...a], hl:{[i]:'READ'}, phase:0, line:'cf3', reads, writes, comps, extraMem:max+1, desc:`Contando A[${i}]=${a[i]} → C[${a[i]}]=${cnt[a[i]]}` };
+  }
+
+  // Phase 1: prefix sum
+  yield { arr:[...a], hl:{}, phase:1, line:'sp1', reads, writes, comps, extraMem:max+1, desc:'Calculando suma prefijo en C' };
+  for(let i=1;i<=max;i++){
+    cnt[i]+=cnt[i-1]; reads++;
+    if(i%Math.max(1,Math.floor(max/30))===0)
+      yield { arr:[...a], hl:{}, phase:1, line:'sp2', reads, writes, comps, extraMem:max+1, desc:`C[${i}] = ${cnt[i]} (suma acumulada)` };
+  }
+
+  // Phase 2: place output
+  const out=new Array(n);
+  yield { arr:[...a], hl:{}, phase:2, line:'po1', reads, writes, comps, extraMem:max+n+1, desc:'Construyendo array de salida B' };
+  for(let i=n-1;i>=0;i--){
+    const pos=--cnt[a[i]];
+    out[pos]=a[i]; writes++; reads++;
+    yield { arr:[...a], hl:{[i]:'ACTIVE', [pos]:'WRITE'}, phase:2, line:'po3', reads, writes, comps, extraMem:max+n+1, desc:`Colocando A[${i}]=${a[i]} en B[${pos}]` };
+  }
+
+  // Phase 3: copy back
+  yield { arr:[...a], hl:{}, phase:3, line:'cp1', reads, writes, comps, extraMem:max+1, desc:'Copiando B de vuelta a A' };
+  for(let i=0;i<n;i++){
+    a[i]=out[i]; writes++;
+    const hl={};
+    for(let j=0;j<=i;j++) hl[j]='SORTED';
+    if(i<n-1) hl[i+1]='WRITE';
+    yield { arr:[...a], hl, phase:3, line:'cp1', reads, writes, comps, extraMem:0, desc:`A[${i}] ← ${a[i]} (ordenado)` };
+  }
+  yield { arr:[...a], hl:{}, phase:3, line:null, reads, writes, comps, extraMem:0, desc:'✓ Counting Sort completado', done:true };
+}
+
+function* genRadix(a) {
+  const n=a.length, max=Math.max(...a);
+  const digits=max>0?Math.floor(Math.log10(max))+1:1;
+  let reads=0,writes=0,comps=0;
+
+  yield { arr:[...a], hl:{}, phase:0, line:'rx0', reads, writes, comps, extraMem:n+10, desc:`${digits} dígito(s) necesarios para max=${max}` };
+
+  for(let d=0;d<digits;d++){
+    const exp=Math.pow(10,d);
+    const phaseDesc = ['unidades','decenas','centenas','millares','decenas de millar'][d] || `10^${d}`;
+
+    yield { arr:[...a], hl:{}, phase:Math.min(d,3), line:'rx1', reads, writes, comps, extraMem:n+10, desc:`Pasada ${d+1}/${digits}: ordenando por ${phaseDesc}` };
+
+    // Count
+    const cnt=new Array(10).fill(0);
+    for(let i=0;i<n;i++){
+      const digit=Math.floor(a[i]/exp)%10;
+      cnt[digit]++; reads++;
+      yield { arr:[...a], hl:{[i]:'READ'}, phase:Math.min(d,3), line:'rx5', reads, writes, comps, extraMem:n+10, desc:`A[${i}]=${a[i]}, dígito=${digit} → C[${digit}]=${cnt[digit]}` };
+    }
+
+    // Prefix sum
+    for(let i=1;i<10;i++) { cnt[i]+=cnt[i-1]; reads++; }
+    yield { arr:[...a], hl:{}, phase:Math.min(d,3), line:'rx7', reads, writes, comps, extraMem:n+10, desc:'Suma prefijo de C calculada' };
+
+    // Build output
+    const out=new Array(n);
+    for(let i=n-1;i>=0;i--){
+      const digit=Math.floor(a[i]/exp)%10;
+      out[--cnt[digit]]=a[i]; writes++; reads++;
+      yield { arr:[...a], hl:{[i]:'ACTIVE'}, phase:Math.min(d,3), line:'rx9', reads, writes, comps, extraMem:n+10, desc:`Colocando A[${i}]=${a[i]} (dígito ${digit})` };
+    }
+
+    // Copy back
+    for(let i=0;i<n;i++){ a[i]=out[i]; writes++; }
+    const hlAll={};
+    if(d===digits-1) for(let i=0;i<n;i++) hlAll[i]='SORTED';
+    yield { arr:[...a], hl:hlAll, phase:Math.min(d,3), line:'rx11', reads, writes, comps, extraMem:n+10, desc:`Pasada ${d+1} completa → array reordenado por dígito ${d+1}` };
+  }
+  yield { arr:[...a], hl:{}, phase:3, line:null, reads, writes, comps, extraMem:0, desc:'✓ Radix Sort LSD completado', done:true };
+}
+
+function* genBucket(a) {
+  const n=a.length, max=Math.max(...a);
+  const numB=Math.ceil(Math.sqrt(n));
+  const buckets=Array.from({length:numB},()=>[]);
+  let reads=0,writes=0,comps=0;
+
+  yield { arr:[...a], hl:{}, phase:0, line:'bk1', reads, writes, comps, extraMem:n, desc:`Creando ${numB} baldes para ${n} elementos` };
+
+  // Distribute
+  for(let i=0;i<n;i++){
+    const bi=Math.min(numB-1,Math.floor(a[i]/(max+1)*numB));
+    buckets[bi].push(a[i]); reads++;
+    yield { arr:[...a], hl:{[i]:'BUCKET'}, phase:0, line:'bk4', reads, writes, comps, extraMem:n, desc:`A[${i}]=${a[i]} → Balde[${bi}]` };
+  }
+
+  // Sort each bucket (insertion sort)
+  let idx=0;
+  for(let b=0;b<numB;b++){
+    const bkt=buckets[b];
+    yield { arr:[...a], hl:{}, phase:1, line:'bk6', reads, writes, comps, extraMem:n, desc:`Ordenando balde ${b} (${bkt.length} elementos)` };
+    for(let i=1;i<bkt.length;i++){
+      const key=bkt[i]; let j=i-1;
+      while(j>=0&&bkt[j]>key){ bkt[j+1]=bkt[j]; j--; comps++; writes++; }
+      bkt[j+1]=key; writes++;
+    }
+    // Place back
+    const startIdx=idx;
+    for(const v of bkt){ a[idx++]=v; writes++; }
+    const hl={};
+    for(let k=0;k<startIdx;k++) hl[k]='SORTED';
+    for(let k=startIdx;k<idx;k++) hl[k]='BUCKET';
+    yield { arr:[...a], hl, phase:1, line:'bk6', reads, writes, comps, extraMem:n-(startIdx), desc:`Balde ${b} ordenado e insertado` };
+  }
+
+  // Final sorted pass
+  const hlFinal={};
+  for(let i=0;i<n;i++) hlFinal[i]='SORTED';
+  yield { arr:[...a], hl:hlFinal, phase:2, line:'bk7', reads, writes, comps, extraMem:0, desc:'✓ Bucket Sort completado — todos los baldes concatenados', done:true };
+}
+
+function* genPigeonhole(a) {
+  const n=a.length;
+  const mn=Math.min(...a), mx=Math.max(...a);
+  const range=mx-mn+1;
+  let reads=0,writes=0,comps=0;
+
+  yield { arr:[...a], hl:{}, phase:0, line:'ph0', reads, writes, comps, extraMem:range, desc:`Rango: [${mn}, ${mx}] → ${range} casilleros` };
+  yield { arr:[...a], hl:{}, phase:0, line:'ph1', reads, writes, comps, extraMem:range, desc:`range = ${mx} - ${mn} + 1 = ${range}` };
+
+  // Fill holes
+  const holes=Array.from({length:range},()=>[]);
+  yield { arr:[...a], hl:{}, phase:1, line:'ph2', reads, writes, comps, extraMem:range, desc:`Creando ${range} casilleros vacíos` };
+  for(let i=0;i<n;i++){
+    holes[a[i]-mn].push(a[i]); reads++;
+    yield { arr:[...a], hl:{[i]:'ACTIVE'}, phase:1, line:'ph4', reads, writes, comps, extraMem:range, desc:`A[${i}]=${a[i]} → casillero[${a[i]-mn}]` };
+  }
+
+  // Collect
+  let idx=0;
+  yield { arr:[...a], hl:{}, phase:2, line:'ph5', reads, writes, comps, extraMem:range, desc:'Recolectando casilleros en orden' };
+  for(let h=0;h<range;h++){
+    for(const val of holes[h]){
+      a[idx++]=val; writes++;
+      const hl={};
+      for(let k=0;k<idx;k++) hl[k]='SORTED';
+      yield { arr:[...a], hl, phase:2, line:'ph8', reads, writes, comps, extraMem:range-(h), desc:`A[${idx-1}] ← ${val} (casillero ${h})` };
+    }
+  }
+  yield { arr:[...a], hl:{}, phase:2, line:null, reads, writes, comps, extraMem:0, desc:'✓ Pigeonhole Sort completado', done:true };
+}
+
+// ──────────────────────────────────────────────
+// DATASET GENERATORS
+// ──────────────────────────────────────────────
+function genDataset(type, n) {
+  switch(type) {
+    case 'random':   return Array.from({length:n},()=>Math.floor(Math.random()*99)+1);
+    case 'reversed': return Array.from({length:n},(_,i)=>n-i);
+    case 'nearly': {
+      const a=Array.from({length:n},(_,i)=>i+1);
+      for(let i=0;i<Math.ceil(n*.08);i++){
+        const x=Math.floor(Math.random()*n), y=Math.floor(Math.random()*n);
+        [a[x],a[y]]=[a[y],a[x]];
+      }
+      return a;
+    }
+    case 'few-unique': {
+      const vals=[5,15,30,50,70,90];
+      return Array.from({length:n},()=>vals[Math.floor(Math.random()*vals.length)]);
+    }
+    case 'gaussian': {
+      return Array.from({length:n},()=>{
+        let u=0,v=0;
+        while(!u)u=Math.random(); while(!v)v=Math.random();
+        return Math.max(1,Math.min(99,Math.floor(Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)*15+50)));
+      });
+    }
+    case 'sawtooth': {
+      return Array.from({length:n},(_,i)=>((i%Math.ceil(n/5))+1));
+    }
+    default: return Array.from({length:n},()=>Math.floor(Math.random()*99)+1);
+  }
+}
+
+// ──────────────────────────────────────────────
+// SIM ENGINE
+// ──────────────────────────────────────────────
+let generator = null;
+
+function initSim() {
+  const a = genDataset(state.dataset, state.N);
+  state.arr = [...a];
+  state.origArr = [...a];
+  state.reads=0; state.writes=0; state.comps=0; state.startTime=performance.now();
+  state.done=false; state.running=false; state.extraMem=0;
+  state.currentPhase=0;
+  if(state.rafId){ cancelAnimationFrame(state.rafId); state.rafId=null; }
+
+  const workArr=[...a];
+  switch(state.algo){
+    case 'counting':   generator=genCounting(workArr);   break;
+    case 'radix':      generator=genRadix(workArr);      break;
+    case 'bucket':     generator=genBucket(workArr);     break;
+    case 'pigeonhole': generator=genPigeonhole(workArr); break;
+  }
+
+  buildBars();
+  if(state.algo==='bucket') addHelperPlanes(Math.ceil(Math.sqrt(state.N)));
+  else { helperMeshes.forEach(m=>{THREE_SCENE.remove(m);}); helperMeshes=[]; }
+
+  renderPseudo(null);
+  updatePhaseUI(0, ALGOS[state.algo].phases);
+  updateInfoCard();
+  updateArrayStrip({});
+
+  document.getElementById('btn-play').textContent='▶ Iniciar';
+  document.getElementById('btn-play').disabled=false;
+  document.getElementById('btn-step').disabled=false;
+  updateHeaderStats();
+}
+
+function tick() {
+  if(!state.running || state.done) return;
+  const now=performance.now();
+  const msPerStep = 1000 / (state.speed * 8);
+  if(now - state.lastTick < msPerStep){ state.rafId=requestAnimationFrame(tick); return; }
+  state.lastTick=now;
+
+  const stepsPerTick = Math.max(1, Math.floor(state.speed/2));
+  let lastResult=null;
+  for(let s=0;s<stepsPerTick;s++){
+    const r=generator.next();
+    if(r.done){ onSimDone(); return; }
+    lastResult=r.value;
+    if(lastResult.done){ onSimDone(lastResult); return; }
+  }
+  if(lastResult) applyStep(lastResult);
+  state.rafId=requestAnimationFrame(tick);
+}
+
+function applyStep(s) {
+  state.arr = s.arr;
+  state.reads = s.reads; state.writes = s.writes;
+  state.comps  = s.comps; state.extraMem = s.extraMem;
+  state.currentPhase = s.phase;
+
+  refreshBars(s.hl || {});
+  renderPseudo(s.line);
+  updatePhaseUI(s.phase, ALGOS[state.algo].phases);
+  updateArrayStrip(s.hl || {});
+  updateHeaderStats();
+
+  const elapsed=((performance.now()-state.startTime)/1000).toFixed(2);
+  document.getElementById('h-time').textContent=elapsed+'s';
+  document.getElementById('phase-desc').textContent=s.desc||'';
+  document.getElementById('b-phase').textContent=ALGOS[state.algo].phases[s.phase]||'—';
+}
+
+function onSimDone(lastStep) {
+  state.running=false; state.done=true;
+  if(lastStep) state.arr=lastStep.arr;
+
+  // Mark all sorted
+  const hlAll={};
+  for(let i=0;i<state.arr.length;i++) hlAll[i]='SORTED';
+  refreshBars(hlAll);
+  updateArrayStrip(hlAll);
+
+  // Mark all phases done
+  const phases=ALGOS[state.algo].phases;
+  updatePhaseUI(phases.length, phases);
+
+  renderPseudo(null);
+  updateHeaderStats();
+  document.getElementById('btn-play').textContent='✓ Completo';
+  document.getElementById('btn-play').disabled=true;
+  document.getElementById('btn-step').disabled=true;
+  document.getElementById('phase-desc').textContent=lastStep?.desc||'✓ Ordenamiento completado';
+
+  notify(`✓ ${ALGOS[state.algo].name} completado — ${state.writes.toLocaleString()} escrituras`);
+}
+
+function playPause() {
+  if(state.done) return;
+  if(!generator) { initSim(); }
+  state.running=!state.running;
+  if(state.running){
+    state.startTime=performance.now()-((state.reads+state.writes)*0.001);
+    state.rafId=requestAnimationFrame(tick);
+    document.getElementById('btn-play').textContent='⏸ Pausar';
+  } else {
+    if(state.rafId){ cancelAnimationFrame(state.rafId); state.rafId=null; }
+    document.getElementById('btn-play').textContent='▶ Reanudar';
+  }
+}
+
+function stepOnce() {
+  if(state.done) return;
+  if(!generator) initSim();
+  state.running=false;
+  if(state.rafId){ cancelAnimationFrame(state.rafId); state.rafId=null; }
+  document.getElementById('btn-play').textContent='▶ Reanudar';
+
+  const r=generator.next();
+  if(r.done||r.value.done){ onSimDone(r.value); return; }
+  applyStep(r.value);
+}
+
+function resetSim() {
+  state.running=false; state.done=false;
+  if(state.rafId){ cancelAnimationFrame(state.rafId); state.rafId=null; }
+  generator=null;
+  state.arr=[]; state.reads=0; state.writes=0; state.comps=0;
+  document.getElementById('btn-play').textContent='▶ Iniciar';
+  document.getElementById('btn-play').disabled=false;
+  document.getElementById('btn-step').disabled=false;
+  initSim();
+  notify('Simulación reiniciada');
+}
+
+function setSpeed(v) {
+  state.speed=v;
+  document.getElementById('speed-val').textContent=v;
+}
+function setSize(v) {
+  state.N=v;
+  document.getElementById('size-val').textContent=v;
+  resetSim();
+}
+
+// ──────────────────────────────────────────────
+// UI RENDERING
+// ──────────────────────────────────────────────
+function renderPseudo(activeLine) {
+  const algo=ALGOS[state.algo];
+  const el=document.getElementById('pseudocode');
+  el.innerHTML = algo.pseudo.map(p => {
+    let cls='';
+    if(p.cm) cls='cm';
+    else if(p.kw) cls='kw';
+    else if(p.id===activeLine) cls='hl';
+    const lineText = p.line
+      .replace(/(function|for|while|if|return|to|downto|each|in|floor|log|mod)\b/g,'<span class="kw">$1</span>')
+      .replace(/([A-Z]\w*(?:\[.*?\])?)\s*←/g,'<span class="nm">$1</span> ←');
+    return `<span class="${cls}">${lineText}</span>`;
+  }).join('\n');
+}
+
+function updatePhaseUI(currentPhase, phases) {
+  const bar=document.getElementById('phase-bar');
+  const lbl=document.getElementById('phase-labels');
+  bar.innerHTML=phases.map((_,i)=>{
+    const cls = i<currentPhase?'done':i===currentPhase&&!state.done?'active':'';
+    return `<div class="phase-item ${cls}" title="${phases[i]}"></div>`;
+  }).join('');
+  lbl.innerHTML=phases.map((p,i)=>{
+    const cls = i<currentPhase?'done':i===currentPhase&&!state.done?'active':'';
+    return `<div class="phase-lbl ${cls}">${p}</div>`;
+  }).join('');
+
+  const total=phases.length;
+  const prog=state.done?100:Math.round(currentPhase/total*100);
+  document.getElementById('b-prog').textContent=prog+'%';
+  document.getElementById('b-step').textContent=`Fase ${Math.min(currentPhase+1,total)} / ${total}`;
+}
+
+function updateInfoCard() {
+  const algo=ALGOS[state.algo];
+  const c=algo.complexity;
+  const rows=[
+    ['Tiempo mejor', c.time_best],
+    ['Tiempo promedio', c.time_avg],
+    ['Tiempo peor', c.time_worst],
+    ['Espacio extra', c.space],
+    ['Estable', c.stable],
+    ['In-place', c.inPlace],
+    ['Comparaciones', c.comparaciones],
+    ['Ideal para', c.ideal],
+  ];
+  document.getElementById('info-table').innerHTML=rows.map(([k,v])=>
+    `<tr><td>${k}</td><td style="color:var(--cyan)">${v}</td></tr>`
+  ).join('');
+}
+
+function updateHeaderStats() {
+  document.getElementById('h-comps').textContent  = state.comps.toLocaleString();
+  document.getElementById('h-writes').textContent = state.writes.toLocaleString();
+  document.getElementById('h-reads').textContent  = state.reads.toLocaleString();
+  document.getElementById('h-mem').textContent    = state.extraMem.toLocaleString();
+}
+
+function updateArrayStrip(highlights) {
+  const strip=document.getElementById('array-strip');
+  if(!state.arr.length){ strip.innerHTML=''; return; }
+  const max=Math.max(...state.arr,1);
+  strip.innerHTML=state.arr.map((v,i)=>{
+    const h=Math.max(4,Math.round((v/max)*30));
+    const type=highlights[i]||'DEFAULT';
+    const color=CSS_COLORS[type]||CSS_COLORS.DEFAULT;
+    return `<div class="strip-bar" style="height:${h}px;background:${color}"></div>`;
+  }).join('');
+}
+
+function setView(v) {
+  state.view=v;
+  document.getElementById('btn-3d').classList.toggle('active',v==='3d');
+  document.getElementById('btn-2d').classList.toggle('active',v==='2d');
+  notify(`Vista: ${v.toUpperCase()}`);
+}
+
+// ──────────────────────────────────────────────
+// ALGO & DATASET SELECTION UI
+// ──────────────────────────────────────────────
+function buildAlgoList() {
+  const el=document.getElementById('algo-list');
+  el.innerHTML=Object.entries(ALGOS).map(([key,a])=>`
+    <div class="algo-item ${key===state.algo?'active':''}" id="algo-${key}"
+      style="--algo-color:${a.color}"
+      onclick="selectAlgo('${key}')">
+      <div class="algo-dot" style="background:${a.color}"></div>
+      <span class="algo-name">${a.name}</span>
+      <span class="algo-complexity">${a.complexity.time_avg}</span>
+    </div>`).join('');
+}
+
+function selectAlgo(key) {
+  state.algo=key;
+  document.querySelectorAll('.algo-item').forEach(el=>el.classList.remove('active'));
+  document.getElementById('algo-'+key)?.classList.add('active');
+  resetSim();
+  notify(`Algoritmo: ${ALGOS[key].name}`);
+}
+
+const DATASETS = [
+  { key:'random',     label:'Aleatorio',        sub:'uniforme' },
+  { key:'reversed',   label:'Invertido',         sub:'peor caso' },
+  { key:'nearly',     label:'Casi Ordenado',     sub:'8% ruido' },
+  { key:'few-unique', label:'Pocos Únicos',      sub:'6 valores' },
+  { key:'gaussian',   label:'Gaussiano',         sub:'distribución normal' },
+  { key:'sawtooth',   label:'Diente Sierra',     sub:'patrón repetido' },
+];
+
+function buildDatasetGrid() {
+  const el=document.getElementById('ds-grid');
+  el.innerHTML=DATASETS.map(d=>`
+    <button class="ds-btn ${d.key===state.dataset?'active':''}" id="ds-${d.key}" onclick="selectDataset('${d.key}')">
+      ${d.label}<br><span style="font-size:.48rem;opacity:.6">${d.sub}</span>
+    </button>`).join('');
+}
+
+function selectDataset(key) {
+  state.dataset=key;
+  document.querySelectorAll('.ds-btn').forEach(b=>b.classList.remove('active'));
+  document.getElementById('ds-'+key)?.classList.add('active');
+  resetSim();
+  notify(`Dataset: ${DATASETS.find(d=>d.key===key)?.label||key}`);
+}
+
+// ──────────────────────────────────────────────
+// NOTIFICATIONS
+// ──────────────────────────────────────────────
+let notifTimer;
+function notify(msg) {
+  const el=document.getElementById('notif');
+  el.textContent=msg; el.style.display='block'; el.style.animation='none';
+  void el.offsetWidth; el.style.animation='notif-in .25s ease';
+  clearTimeout(notifTimer);
+  notifTimer=setTimeout(()=>{ el.style.display='none'; },2200);
+}
+
+// ──────────────────────────────────────────────
+// INTRO
+// ──────────────────────────────────────────────
+function hideIntro() {
+  const el=document.getElementById('intro');
+  el.style.transition='opacity .5s ease';
+  el.style.opacity='0';
+  setTimeout(()=>el.remove(),500);
+}
+
+// ──────────────────────────────────────────────
+// BOOT
+// ──────────────────────────────────────────────
+window.addEventListener('DOMContentLoaded', () => {
+  initThree();
+  buildAlgoList();
+  buildDatasetGrid();
+  initSim();
+  updateInfoCard();
+  renderPseudo(null);
+  updatePhaseUI(0, ALGOS[state.algo].phases);
+  document.getElementById('phase-desc').textContent='Listo — presiona ▶ Iniciar o ⏭ Paso para comenzar';
+});
+</script>
+</body>
+</html>
